@@ -118,7 +118,8 @@ Offen/optional: Google-OAuth-Login, Push/Status
 **1.0.4** (Board „Entwickler", EN-0023/0024/0027/0029): Nach jedem Foto ein
 Prüf-Schritt (fertig · nächster Beleg · nächste Seite · wiederholen);
 mehrseitige Belege gehen als **ein PDF** hoch (`expo-print`, neues natives
-Modul → neuer Build nötig). Pro Beleg: Sachkonto (Kurzauswahl + Suche im
+Modul → neuer Build nötig); ob daraus ein oder mehrere Belege werden,
+entscheidet wie bei jedem PDF die Extraktion in Fluke. Pro Beleg: Sachkonto (Kurzauswahl + Suche im
 ganzen Kontenplan), Zahlungskonto (Kasse/Darlehen/Privat …, nie Bank) und
 Kommentar. Braucht fluke-web mit Migration 0165 (Hauptrepo,
 `docs/DEPLOY-en-0024-0027-0029-app-intake.md`); gegen einen älteren Server

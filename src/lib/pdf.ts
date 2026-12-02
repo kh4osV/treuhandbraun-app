@@ -1,7 +1,9 @@
 // EN-0023: Mehrseitige Belege. Die Seiten (fertig aufbereitete JPEGs) werden
 // auf dem Gerät zu EINEM PDF zusammengesetzt. Der Upload-Endpoint nimmt PDFs
-// schon immer an, und die Verarbeitung in Fluke liest mehrseitige PDFs als
-// einen Beleg (page_start/page_end) — serverseitig braucht es dafür nichts.
+// schon immer an. Ob ein PDF ein oder mehrere Belege enthält, entscheidet die
+// Extraktion in Fluke (RECEIPTS_PROMPT, page_start/page_end); eine Rechnung
+// über mehrere Seiten erkennt sie als einen Beleg. Die Angabe der Kundin
+// „das ist ein Beleg" geht bisher nicht mit — das wäre eine Server-Änderung.
 //
 // expo-print rendert dazu ein HTML mit einer Seite pro Bild (A4 hoch, 72 dpi).
 // Die Bilder gehen als data:-URL hinein; bei 2000 px / q70 sind das je
