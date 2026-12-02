@@ -125,3 +125,6 @@ Kommentar. Braucht fluke-web mit Migration 0165 (Hauptrepo,
 `docs/DEPLOY-en-0024-0027-0029-app-intake.md`); gegen einen älteren Server
 bleibt es bei Kurzliste und „privat bezahlt" (`features` aus
 `/api/intake/accounts?full=1`).
+Im Verlauf dreht der Knopf „Drehen" ein quer fotografiertes Bild in der
+Vollbild-Vorschau um je 90° (EN-0022 Teil 2; die App selbst bleibt im
+Hochformat).
