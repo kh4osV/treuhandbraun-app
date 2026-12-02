@@ -13,6 +13,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View
 } from 'react-native';
 import {
@@ -47,11 +48,23 @@ export default function QueueScreen({ onBack }: { onBack: () => void }) {
   // Aktuell im Vollbild geöffneter Beleg (Foto-Vorschau).
   const [preview, setPreviewState] = useState<QueueItem | null>(null);
   // EN-0023: Seite in der Vorschau eines mehrseitigen Belegs.
-  const [page, setPage] = useState(0);
+  const [page, setPageState] = useState(0);
+  // EN-0022: Die App bleibt im Hochformat. Ein quer fotografierter Beleg
+  // lässt sich in der Vorschau per Knopf um 90° drehen (0–3 Viertel).
+  const [rot, setRot] = useState(0);
   function setPreview(it: QueueItem | null) {
-    setPage(0);
+    setPageState(0);
+    setRot(0);
     setPreviewState(it);
   }
+  function setPage(next: (n: number) => number) {
+    setPageState(next);
+    setRot(0);
+  }
+  // Fläche für das Bild: volle Breite abzüglich Rand, gut 70 % der Höhe.
+  const win = useWindowDimensions();
+  const boxW = win.width - 32;
+  const boxH = Math.round(win.height * 0.7);
 
   useEffect(() => {
     const unsub = subscribe(setItems);
@@ -151,14 +164,37 @@ export default function QueueScreen({ onBack }: { onBack: () => void }) {
         <Pressable style={styles.modalBg} onPress={() => setPreview(null)}>
           {preview ? (
             <>
-              <Image
-                source={{ uri: preview.pageUris?.[page] ?? previewUri(preview) }}
-                style={styles.full}
-                resizeMode="contain"
-              />
+              {/* EN-0022: Gedreht wird nur die Anzeige um je 90°. Bei 90°/270°
+                  bekommt das Bild die vertauschten Masse der Fläche, damit es
+                  nach dem Drehen genau hineinpasst. */}
+              <View style={{ width: boxW, height: boxH }}>
+                <Image
+                  source={{ uri: preview.pageUris?.[page] ?? previewUri(preview) }}
+                  style={
+                    rot % 2 === 0
+                      ? { width: boxW, height: boxH, transform: [{ rotate: `${rot * 90}deg` }] }
+                      : {
+                          position: 'absolute',
+                          width: boxH,
+                          height: boxW,
+                          left: (boxW - boxH) / 2,
+                          top: (boxH - boxW) / 2,
+                          transform: [{ rotate: `${rot * 90}deg` }]
+                        }
+                  }
+                  resizeMode="contain"
+                />
+              </View>
               <Text style={styles.modalCaption}>
                 Beleg vom {fmtDate(preview.createdAt)} · {fmtTime(preview.createdAt)} Uhr
               </Text>
+              <Pressable
+                style={styles.rotateBtn}
+                onPress={() => setRot((r) => (r + 1) % 4)}
+                hitSlop={10}
+              >
+                <Text style={styles.rotateTxt}>⟳  Drehen</Text>
+              </Pressable>
               {(preview.pageUris?.length ?? 0) > 1 && (
                 <View style={styles.pager}>
                   <Pressable
@@ -259,7 +295,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 16
   },
-  full: { width: '100%', height: '82%' },
+  rotateBtn: {
+    marginTop: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.bgPanel
+  },
+  rotateTxt: { color: colors.accent, fontSize: 15, fontWeight: '600' },
   modalCaption: { color: colors.text, fontSize: 15, fontWeight: '600', marginTop: 16 },
   modalHint: { color: colors.textMuted, fontSize: 13, marginTop: 6 },
   pager: { flexDirection: 'row', alignItems: 'center', gap: 24, marginTop: 10 },
