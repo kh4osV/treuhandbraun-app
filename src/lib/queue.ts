@@ -33,6 +33,16 @@ export type QueueItem = {
   accountNumber?: number | null;
   accountLabel?: string | null;
   privatePaid?: boolean;
+  // EN-0024: Zahlungskonto und seine Beschriftung für den Verlauf.
+  counterAccount?: number | null;
+  paymentLabel?: string | null;
+  // EN-0029: Kommentar der Kundin.
+  comment?: string | null;
+  // EN-0023: Seiten eines mehrseitigen Belegs (JPEG-Kopien für die Vorschau;
+  // hochgeladen wird das PDF in fileUri). Fehlt bei einseitigen Belegen.
+  pageUris?: string[];
+  // Datei ist angekommen, eine Vorgabe aber nicht (z. B. unbekanntes Konto).
+  hintError?: string | null;
 };
 
 type Listener = (items: QueueItem[]) => void;
@@ -75,11 +85,25 @@ export async function enqueue(src: {
   accountNumber?: number | null;
   accountLabel?: string | null;
   privatePaid?: boolean;
+  counterAccount?: number | null;
+  paymentLabel?: string | null;
+  comment?: string | null;
+  pageUris?: string[];
 }): Promise<void> {
   await loadQueue();
   const id = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const dest = `${QUEUE_DIR}${id}_${src.fileName}`;
   await FileSystem.copyAsync({ from: src.fileUri, to: dest });
+  // Seiten eines PDFs als Bilder behalten — der Verlauf kann kein PDF zeigen.
+  let pageUris: string[] | undefined;
+  if (src.pageUris && src.pageUris.length > 1) {
+    pageUris = [];
+    for (let i = 0; i < src.pageUris.length; i++) {
+      const pageDest = `${QUEUE_DIR}${id}_seite${i + 1}.jpg`;
+      await FileSystem.copyAsync({ from: src.pageUris[i], to: pageDest });
+      pageUris.push(pageDest);
+    }
+  }
 
   items.unshift({
     id,
@@ -93,7 +117,11 @@ export async function enqueue(src: {
     status: 'pending',
     accountNumber: src.accountNumber ?? null,
     accountLabel: src.accountLabel ?? null,
-    privatePaid: src.privatePaid === true
+    privatePaid: src.privatePaid === true,
+    counterAccount: src.counterAccount ?? null,
+    paymentLabel: src.paymentLabel ?? null,
+    comment: src.comment?.trim() || null,
+    ...(pageUris ? { pageUris } : {})
   });
   await persist();
   emit();
@@ -120,9 +148,24 @@ export async function retryItem(id: string): Promise<void> {
   void drain();
 }
 
+/** Alle Dateien eines Eintrags: hochgeladene Datei plus Seitenbilder. */
+function filesOf(it: QueueItem): string[] {
+  return [it.fileUri, ...(it.pageUris ?? [])];
+}
+
+async function deleteFiles(it: QueueItem): Promise<void> {
+  for (const uri of filesOf(it))
+    await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+}
+
+/** Bild für Vorschau und Thumbnail: erste Seite, sonst die Datei selbst. */
+export function previewUri(it: QueueItem): string {
+  return it.pageUris?.[0] ?? it.fileUri;
+}
+
 export async function removeItem(id: string): Promise<void> {
   const it = items.find((x) => x.id === id);
-  if (it) await FileSystem.deleteAsync(it.fileUri, { idempotent: true }).catch(() => {});
+  if (it) await deleteFiles(it);
   items = items.filter((x) => x.id !== id);
   await persist();
   emit();
@@ -130,8 +173,7 @@ export async function removeItem(id: string): Promise<void> {
 
 export async function clearDone(): Promise<void> {
   const done = items.filter((x) => x.status === 'done');
-  for (const it of done)
-    await FileSystem.deleteAsync(it.fileUri, { idempotent: true }).catch(() => {});
+  for (const it of done) await deleteFiles(it);
   items = items.filter((x) => x.status !== 'done');
   await persist();
   emit();
@@ -160,13 +202,16 @@ export async function drain(): Promise<void> {
         mime: it.mime,
         clientId: it.clientId,
         accountNumber: it.accountNumber ?? null,
-        privatePaid: it.privatePaid === true
+        privatePaid: it.privatePaid === true,
+        counterAccount: it.counterAccount ?? null,
+        comment: it.comment ?? null
       });
 
       if (res.ok) {
         it.status = 'done';
         it.remotePath = res.path;
         it.lastError = undefined;
+        it.hintError = res.hintError;
       } else if (res.retryable) {
         it.status = 'pending'; // beim nächsten drain erneut
         it.lastError = res.error;

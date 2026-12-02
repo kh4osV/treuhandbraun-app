@@ -19,6 +19,7 @@ import { supabase, type ClientRow } from './src/lib/supabase';
 import { loadToken, setToken, clearToken } from './src/lib/token';
 import { loadQueue, drain, staleItems } from './src/lib/queue';
 import { verifyMandantToken } from './src/lib/api';
+import { clearTokenAccountCache } from './src/lib/accounts';
 import { INTAKE_BASE_URL, IS_DEV_BUILD } from './src/lib/config';
 import { bottomInset, colors } from './src/lib/theme';
 import LoginScreen from './src/screens/LoginScreen';
@@ -49,6 +50,7 @@ export default function App() {
         void verifyMandantToken(t).then(async (check) => {
           if (check.ok || check.reason !== 'invalid') return;
           await clearToken();
+          await clearTokenAccountCache();
           setMandantToken(null);
           Alert.alert(
             'Code ungültig',
@@ -89,6 +91,7 @@ export default function App() {
   }
   async function tokenLogout() {
     await clearToken();
+    await clearTokenAccountCache();
     setMandantToken(null);
   }
 

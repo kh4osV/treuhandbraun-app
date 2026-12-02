@@ -22,10 +22,11 @@ import {
   retryItem,
   removeItem,
   clearDone,
+  previewUri,
   type QueueItem,
   type QueueStatus
 } from '../lib/queue';
-import { fmtDate, fmtTime, paymentLabel } from '../lib/format';
+import { fmtDate, fmtTime, pagesLabel, paymentLabel } from '../lib/format';
 import { colors, radius } from '../lib/theme';
 
 const STATUS_LABEL: Record<QueueStatus, string> = {
@@ -44,7 +45,13 @@ const STATUS_COLOR: Record<QueueStatus, string> = {
 export default function QueueScreen({ onBack }: { onBack: () => void }) {
   const [items, setItems] = useState<QueueItem[]>([]);
   // Aktuell im Vollbild geöffneter Beleg (Foto-Vorschau).
-  const [preview, setPreview] = useState<QueueItem | null>(null);
+  const [preview, setPreviewState] = useState<QueueItem | null>(null);
+  // EN-0023: Seite in der Vorschau eines mehrseitigen Belegs.
+  const [page, setPage] = useState(0);
+  function setPreview(it: QueueItem | null) {
+    setPage(0);
+    setPreviewState(it);
+  }
 
   useEffect(() => {
     const unsub = subscribe(setItems);
@@ -90,19 +97,28 @@ export default function QueueScreen({ onBack }: { onBack: () => void }) {
           <View style={styles.row}>
             {/* Foto-Thumbnail — Tippen öffnet die Vollbild-Vorschau. */}
             <Pressable onPress={() => setPreview(item)} hitSlop={6}>
-              <Image source={{ uri: item.fileUri }} style={styles.thumb} resizeMode="cover" />
+              <Image source={{ uri: previewUri(item) }} style={styles.thumb} resizeMode="cover" />
             </Pressable>
 
             <View style={styles.mid}>
               <Text style={styles.title}>Beleg vom {fmtDate(item.createdAt)}</Text>
               <Text style={styles.file} numberOfLines={1}>
-                {fmtTime(item.createdAt)} Uhr · {item.fileName}
+                {fmtTime(item.createdAt)} Uhr
+                {pagesLabel(item) ? ` · ${pagesLabel(item)}` : ''} · {item.fileName}
               </Text>
               {/* EN-0025: Zahlungskonto (und Sachkonto, falls gewählt). */}
               <Text style={styles.file} numberOfLines={1}>
                 {paymentLabel(item)}
                 {item.accountLabel ? ` · ${item.accountLabel}` : ''}
               </Text>
+              {/* EN-0029 */}
+              {item.comment ? (
+                <Text style={styles.file} numberOfLines={2}>
+                  „{item.comment}"
+                </Text>
+              ) : null}
+              {/* Angekommen, aber eine Vorgabe nicht (z. B. unbekanntes Konto). */}
+              {item.hintError ? <Text style={styles.warnTxt}>{item.hintError}</Text> : null}
               {item.lastError ? <Text style={styles.errTxt}>{item.lastError}</Text> : null}
             </View>
 
@@ -135,10 +151,44 @@ export default function QueueScreen({ onBack }: { onBack: () => void }) {
         <Pressable style={styles.modalBg} onPress={() => setPreview(null)}>
           {preview ? (
             <>
-              <Image source={{ uri: preview.fileUri }} style={styles.full} resizeMode="contain" />
+              <Image
+                source={{ uri: preview.pageUris?.[page] ?? previewUri(preview) }}
+                style={styles.full}
+                resizeMode="contain"
+              />
               <Text style={styles.modalCaption}>
                 Beleg vom {fmtDate(preview.createdAt)} · {fmtTime(preview.createdAt)} Uhr
               </Text>
+              {(preview.pageUris?.length ?? 0) > 1 && (
+                <View style={styles.pager}>
+                  <Pressable
+                    onPress={() => setPage((n) => Math.max(0, n - 1))}
+                    hitSlop={10}
+                    disabled={page === 0}
+                  >
+                    <Text style={[styles.pagerBtn, page === 0 && styles.pagerOff]}>‹ Seite</Text>
+                  </Pressable>
+                  <Text style={styles.modalHint}>
+                    {page + 1} / {preview.pageUris!.length}
+                  </Text>
+                  <Pressable
+                    onPress={() =>
+                      setPage((n) => Math.min(preview.pageUris!.length - 1, n + 1))
+                    }
+                    hitSlop={10}
+                    disabled={page === preview.pageUris!.length - 1}
+                  >
+                    <Text
+                      style={[
+                        styles.pagerBtn,
+                        page === preview.pageUris!.length - 1 && styles.pagerOff
+                      ]}
+                    >
+                      Seite ›
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
               <Text style={styles.modalHint}>Tippen zum Schliessen</Text>
             </>
           ) : null}
@@ -185,6 +235,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 15, fontWeight: '600', color: colors.text },
   file: { fontSize: 12, color: colors.textDim, marginTop: 2 },
   errTxt: { fontSize: 12, color: colors.danger, marginTop: 4 },
+  warnTxt: { fontSize: 12, color: colors.warning, marginTop: 4 },
   right: { alignItems: 'flex-end', gap: 6 },
   status: { fontSize: 13, fontWeight: '700' },
   retryBtn: {
@@ -210,5 +261,8 @@ const styles = StyleSheet.create({
   },
   full: { width: '100%', height: '82%' },
   modalCaption: { color: colors.text, fontSize: 15, fontWeight: '600', marginTop: 16 },
-  modalHint: { color: colors.textMuted, fontSize: 13, marginTop: 6 }
+  modalHint: { color: colors.textMuted, fontSize: 13, marginTop: 6 },
+  pager: { flexDirection: 'row', alignItems: 'center', gap: 24, marginTop: 10 },
+  pagerBtn: { color: colors.accent, fontSize: 15, fontWeight: '600' },
+  pagerOff: { color: colors.textDim }
 });

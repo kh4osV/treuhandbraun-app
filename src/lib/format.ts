@@ -17,11 +17,20 @@ export function fmtTime(ts: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+export const BANK_LABEL = 'Bank / Karte (automatisch)';
+
 /**
- * Zahlungskonto des Belegs, wie es bei der Erfassung gewählt war. Heute gibt
- * es nur „privat bezahlt"; ohne Angabe ordnet Fluke den Beleg einer
- * Bankbuchung zu.
+ * Zahlungskonto des Belegs, wie es bei der Erfassung gewählt war (EN-0024).
+ * Ohne Angabe ordnet Fluke den Beleg einer Bankbuchung zu. Einträge aus
+ * älteren App-Versionen kennen nur den Haken „privat bezahlt".
  */
-export function paymentLabel(it: Pick<QueueItem, 'privatePaid'>): string {
-  return it.privatePaid ? 'privat bezahlt' : 'Bank (automatisch)';
+export function paymentLabel(it: Pick<QueueItem, 'privatePaid' | 'paymentLabel'>): string {
+  if (it.paymentLabel) return it.paymentLabel;
+  return it.privatePaid ? 'privat bezahlt' : BANK_LABEL;
+}
+
+/** „3 Seiten" für mehrseitige Belege (EN-0023), sonst leer. */
+export function pagesLabel(it: Pick<QueueItem, 'pageUris'>): string {
+  const n = it.pageUris?.length ?? 0;
+  return n > 1 ? `${n} Seiten` : '';
 }
