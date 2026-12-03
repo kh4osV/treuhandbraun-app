@@ -114,3 +114,17 @@ Konvertierung, Offline-Queue + Retry, Verlauf. EAS-Build-Config
 (`eas.json`: preview=Dev-APK, production=Prod-AAB) vorhanden.
 Offen/optional: Google-OAuth-Login, Push/Status
 „verarbeitet/zugeordnet", Store-Auslieferung.
+
+**1.0.4** (Board „Entwickler", EN-0023/0024/0027/0029): Nach jedem Foto ein
+Prüf-Schritt (fertig · nächster Beleg · nächste Seite · wiederholen);
+mehrseitige Belege gehen als **ein PDF** hoch (`expo-print`, neues natives
+Modul → neuer Build nötig); ob daraus ein oder mehrere Belege werden,
+entscheidet wie bei jedem PDF die Extraktion in Fluke. Pro Beleg: Sachkonto (Kurzauswahl + Suche im
+ganzen Kontenplan), Zahlungskonto (Kasse/Darlehen/Privat …, nie Bank) und
+Kommentar. Braucht fluke-web mit Migration 0165 (Hauptrepo,
+`docs/DEPLOY-en-0024-0027-0029-app-intake.md`); gegen einen älteren Server
+bleibt es bei Kurzliste und „privat bezahlt" (`features` aus
+`/api/intake/accounts?full=1`).
+Im Verlauf dreht der Knopf „Drehen" ein quer fotografiertes Bild in der
+Vollbild-Vorschau um je 90° (EN-0022 Teil 2; die App selbst bleibt im
+Hochformat).

@@ -21,29 +21,91 @@ export type UploadInput = {
   accountNumber?: number | null;
   // FR 06.08.2026 #19: privat/bar bezahlt → Gegenkonto statt Bank. Welches
   // Konto das ist, entscheidet der Treuhänder pro Mandant in Fluke; die App
-  // schickt nur den Haken.
+  // schickt nur den Haken. Nur noch für Server ohne `counter_account`.
   privatePaid?: boolean;
+  // EN-0024: Zahlungskonto (Kasse, Darlehen, Privat …). Nie ein Bankkonto —
+  // „Bank" heisst: weglassen, Fluke ordnet den Beleg einer Bankbuchung zu.
+  counterAccount?: number | null;
+  // EN-0029: Kommentar der Kundin, hilft Regeln und KI beim Sachkonto.
+  comment?: string | null;
 };
 
 export type IntakeAccount = { account_number: number; account_name: string | null };
+export type PaymentKind = 'kasse' | 'darlehen' | 'privat';
+export type PaymentAccount = IntakeAccount & { kind?: PaymentKind };
+
+/** Was der Server über Sachkonto + „privat bezahlt" hinaus annimmt (0165). */
+export type IntakeFeature = 'counter_account' | 'comment' | 'all_accounts';
+
+export type AccountBook = {
+  /** Kurzliste: die Konten, die der Mandant am häufigsten benutzt. */
+  accounts: IntakeAccount[];
+  /** Ganzer Kontenplan ohne Bankkonten (EN-0027). Leer bei älteren Servern. */
+  allAccounts: IntakeAccount[];
+  /** Zahlungskonten aus dem Einrichtungsassistenten (EN-0024). */
+  paymentAccounts: PaymentAccount[];
+  /** Mögliche Zahlungskonten aus dem Kontenplan, für die Suche. */
+  paymentCandidates: IntakeAccount[];
+  privateCounterAccount: number | null;
+  features: IntakeFeature[];
+};
+
+export const EMPTY_BOOK: AccountBook = {
+  accounts: [],
+  allAccounts: [],
+  paymentAccounts: [],
+  paymentCandidates: [],
+  privateCounterAccount: null,
+  features: []
+};
+
+function accountList(raw: unknown): IntakeAccount[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((a) => a && Number.isInteger(a.account_number))
+    .map((a) => ({
+      account_number: a.account_number as number,
+      account_name: typeof a.account_name === 'string' ? a.account_name : null,
+      ...(a.kind === 'kasse' || a.kind === 'darlehen' || a.kind === 'privat'
+        ? { kind: a.kind as PaymentKind }
+        : {})
+    }));
+}
 
 /**
- * Kurzliste des Kontenplans für die Sachkonto-Auswahl. Fehler sind hier nie
- * fatal: ohne Liste wird eben ohne Kontovorgabe hochgeladen, wie bisher.
+ * Konten für Sachkonto- und Zahlungskonto-Auswahl. `full=1` liefert ab
+ * Server 0165 den ganzen Kontenplan und die Zahlungskonten; ein älterer
+ * Server ignoriert den Parameter und schickt nur die Kurzliste. Was der
+ * Server kann, steht in `features` — die App bietet nur das an.
+ *
+ * null = nicht erreichbar (kein Netz, Fehler). Der Aufrufer nimmt dann den
+ * zuletzt gespeicherten Stand (accounts.ts).
  */
-export async function fetchIntakeAccounts(clientId: string): Promise<IntakeAccount[]> {
+export async function fetchAccountBook(clientId: string): Promise<AccountBook | null> {
   const token = (await getTokenAsync()) ?? (await currentAccessToken());
-  if (!token) return [];
+  if (!token) return null;
   try {
     const res = await fetch(
-      `${ACCOUNTS_ENDPOINT}?${new URLSearchParams({ client_id: clientId }).toString()}`,
+      `${ACCOUNTS_ENDPOINT}?${new URLSearchParams({ client_id: clientId, full: '1' }).toString()}`,
       { headers: { Authorization: `Bearer ${token}` } }
     );
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const body = await res.json();
-    return Array.isArray(body?.accounts) ? (body.accounts as IntakeAccount[]) : [];
+    const features = Array.isArray(body?.features)
+      ? (body.features.filter((f: unknown) => typeof f === 'string') as IntakeFeature[])
+      : [];
+    return {
+      accounts: accountList(body?.accounts),
+      allAccounts: accountList(body?.all_accounts),
+      paymentAccounts: accountList(body?.payment_accounts),
+      paymentCandidates: accountList(body?.payment_candidates),
+      privateCounterAccount: Number.isInteger(body?.private_counter_account)
+        ? (body.private_counter_account as number)
+        : null,
+      features
+    };
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -82,7 +144,9 @@ export async function verifyMandantToken(token: string): Promise<TokenCheck> {
 }
 
 export type UploadResult =
-  | { ok: true; path: string }
+  // hintError: Datei ist angekommen, aber eine Vorgabe (Konto, Kommentar)
+  // nicht — z. B. ein Konto, das es im Kontenplan nicht gibt (EN-0027).
+  | { ok: true; path: string; hintError: string | null }
   | { ok: false; status: number; error: string; retryable: boolean };
 
 // 401/403/400/409 sind dauerhaft (kein Retry); Netzfehler/5xx schon.
@@ -106,7 +170,10 @@ export async function uploadReceipt(input: UploadInput): Promise<UploadResult> {
   // Kontovorgaben nur mitschicken, wenn wirklich gewählt — ein leerer
   // Parameter würde serverseitig nur zu einem stillen null werden.
   if (input.accountNumber != null) params.account_number = String(input.accountNumber);
-  if (input.privatePaid) params.private_paid = '1';
+  if (input.counterAccount != null) params.counter_account = String(input.counterAccount);
+  else if (input.privatePaid) params.private_paid = '1';
+  const comment = (input.comment ?? '').trim();
+  if (comment) params.comment = comment.slice(0, 1000);
   const qs = new URLSearchParams(params).toString();
 
   try {
@@ -127,7 +194,11 @@ export async function uploadReceipt(input: UploadInput): Promise<UploadResult> {
     }
 
     if (res.status === 200 && parsed.ok) {
-      return { ok: true, path: parsed.path as string };
+      return {
+        ok: true,
+        path: parsed.path as string,
+        hintError: typeof parsed.hint_error === 'string' ? parsed.hint_error : null
+      };
     }
     // Ein nacktes "unauthorized" im Verlauf sagt der Kundin nicht, was zu tun ist.
     if (res.status === 401 && mandantToken) {
